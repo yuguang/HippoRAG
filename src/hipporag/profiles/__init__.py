@@ -10,6 +10,7 @@ from .models import (
     ProfileStatus,
     Usage,
 )
+from .pages import LoadedPage, PagesConfig, SkippedSource, fetch_sources, load_page
 from .service import ProfileQA
 from .store import ProfileStore
 
@@ -17,6 +18,8 @@ __all__ = [
     "Answer",
     "Document",
     "Evidence",
+    "LoadedPage",
+    "PagesConfig",
     "Passage",
     "ProfileBusy",
     "ProfileKey",
@@ -24,5 +27,8 @@ __all__ = [
     "ProfileQA",
     "ProfileStatus",
     "ProfileStore",
+    "SkippedSource",
     "Usage",
+    "fetch_sources",
+    "load_page",
 ]
