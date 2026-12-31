@@ -274,6 +274,49 @@ uvx --python 3.12 --from 'hipporag[mcp] @ git+https://github.com/OSU-NLP-Group/H
 
 Changing the LLM or embedding model switches to a separate index, because each index is tied to the models it was built with.
 
+## Profile Server
+
+`hipporag-profiles` serves one index per profile over HTTP, so that applications that cannot import HippoRAG, or are not written in Python, can use it. Install the optional extra from the repository root:
+
+```sh
+pip install -e '.[profiles]'
+```
+
+Start the server. It listens on `http://127.0.0.1:8791` and keeps the indexes under `--root`:
+
+```sh
+export OPENAI_API_KEY=sk-...
+hipporag-profiles --root ./profile-indexes
+```
+
+In another terminal, set the documents of the profile `alice` in the namespace `demo`. The request replaces the profile's whole document set and the index is built in the background:
+
+```sh
+curl -X PUT http://127.0.0.1:8791/v1/demo/alice \
+  -H 'Content-Type: application/json' \
+  -d '{"documents": [{"id": "hobby", "text": "Alice plays tennis every Saturday."}]}'
+```
+
+Repeat the status request until `state` is `ready` (or `failed`, with the reason in `error`):
+
+```sh
+curl http://127.0.0.1:8791/v1/demo/alice
+```
+
+Then retrieve evidence for a question:
+
+```sh
+curl -X POST http://127.0.0.1:8791/v1/demo/alice/evidence \
+  -H 'Content-Type: application/json' \
+  -d '{"question": "What sport does Alice play?", "top_k": 10}'
+```
+
+`POST .../ask` takes the same fields plus an optional `history` list and returns an answer that cites document ids. `DELETE` on the profile removes it, and `GET /health` reports that the server is up. Namespaces and profile ids are up to 80 characters of `a-z`, `0-9`, `_` and `-`, starting with a letter or digit.
+
+To require a token, set `HIPPORAG_PROFILES_TOKEN` before starting the server and send `Authorization: Bearer <token>` with every `/v1` request. The server refuses to listen on a host other than loopback without it. It does not provide TLS or rate limits.
+
+`--llm_name` (default `gpt-4o-mini`) and `--embedding_name` (default `text-embedding-3-small`) choose the models. After changing them, each profile keeps answering with its old models until it is synced again. A `--root` directory can be used by one server at a time.
+
 ## Vector Store Backends
 
 HippoRAG stores embeddings in local Parquet files by default. It can also use
