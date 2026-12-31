@@ -1,4 +1,5 @@
 """One HippoRAG index per profile: safe replacement (ProfileStore) and question answering (ProfileQA)."""
+from .model_config import EmbeddingSettings, ExtractionSettings, LLMSettings, ModelsConfig
 from .models import (
     Answer,
     Document,
@@ -17,8 +18,12 @@ from .store import ProfileStore
 __all__ = [
     "Answer",
     "Document",
+    "EmbeddingSettings",
     "Evidence",
+    "ExtractionSettings",
+    "LLMSettings",
     "LoadedPage",
+    "ModelsConfig",
     "PagesConfig",
     "Passage",
     "ProfileBusy",

@@ -22,11 +22,12 @@ except ImportError as exc:  # pragma: no cover - depends on the optional extra
         "Install them with: pip install 'hipporag[profiles]'"
     ) from exc
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from ..HippoRAG import HippoRAG
 from ..utils.config_utils import BaseConfig
 from .models import _NAME_PATTERN, Answer, Document, Evidence, ProfileBusy, ProfileKey, ProfileNotIndexed, ProfileStatus
+from .pages import PagesConfig
 from .service import ProfileQA
 from .store import ProfileStore
 
@@ -199,6 +200,18 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
+def _load_config(parser: argparse.ArgumentParser, path: Path) -> PagesConfig:
+    """The config file, or an exit naming what is wrong with it."""
+    try:
+        return PagesConfig.load(path)
+    except ValidationError as exc:
+        # Leave out the rejected values: one may be a key pasted where a variable name belongs.
+        problems = "; ".join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in exc.errors())
+        parser.error(f"invalid config {path}: {problems}")
+    except (OSError, ValueError) as exc:
+        parser.error(f"cannot read config {path}: {exc}")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="hipporag-profiles",
@@ -207,14 +220,26 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--root", required=True, type=Path, help="Directory holding the profile indexes.")
     parser.add_argument("--host", default="127.0.0.1", help=f"A host other than loopback requires {TOKEN_ENV}.")
     parser.add_argument("--port", type=int, default=8791)
-    parser.add_argument("--llm_name", default="gpt-4o-mini")
-    parser.add_argument("--embedding_name", default="text-embedding-3-small")
+    parser.add_argument("--config", type=Path,
+                        help="Pages config whose 'models' section picks the models; indexes go to a "
+                             "models-<id> folder under --root.")
+    parser.add_argument("--llm_name", help="Default: gpt-4o-mini. Not with --config.")
+    parser.add_argument("--embedding_name", help="Default: text-embedding-3-small. Not with --config.")
     args = parser.parse_args(argv)
     token = os.environ.get(TOKEN_ENV) or None
     if token is None and not _is_loopback(args.host):
         parser.error(f"--host {args.host!r} is not a loopback address; set {TOKEN_ENV} to serve it.")
+    if args.config is not None and (args.llm_name is not None or args.embedding_name is not None):
+        parser.error("--config cannot be combined with --llm_name or --embedding_name.")
+    config = None if args.config is None else _load_config(parser, args.config)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    service = ProfileQA(ProfileStore(args.root, make_factory(args.llm_name, args.embedding_name)))
+    if config is not None:
+        store = config.models.open_store(args.root)
+    else:
+        llm_name = "gpt-4o-mini" if args.llm_name is None else args.llm_name
+        embedding_name = "text-embedding-3-small" if args.embedding_name is None else args.embedding_name
+        store = ProfileStore(args.root, make_factory(llm_name, embedding_name))
+    service = ProfileQA(store)
     # One worker: a ProfileStore owns its root, and queued builds live in this process.
     uvicorn.run(create_app(service, token), host=args.host, port=args.port, workers=1)
 
