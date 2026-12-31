@@ -317,6 +317,52 @@ To require a token, set `HIPPORAG_PROFILES_TOKEN` before starting the server and
 
 `--llm_name` (default `gpt-4o-mini`) and `--embedding_name` (default `text-embedding-3-small`) choose the models. After changing them, each profile keeps answering with its old models until it is synced again. A `--root` directory can be used by one server at a time.
 
+## POV Pages
+
+`hipporag.profiles` can turn a POV page into the documents of one profile, optionally with the full text of the sources the page links to. A page is `<pages_dir>/<slug>.md` with a `# Name` line, then `## Introduction` (one line), `## Views` (`v01. Text.[s01][s02]`) and `## Sources` (`s01. [Title](URL), kind, date.`).
+
+**Config.** A JSON file, such as [`examples/pov_pages.json`](examples/pov_pages.json). Paths may use `~` and are relative to the config file's folder.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `pages_dir` | required | Folder of pages |
+| `sources_dir` | required | Folder for fetched article text |
+| `namespace` | required | Indexes are `<namespace>-views` or `<namespace>-sources` |
+| `index_sources` | `false` | Also index article text |
+| `max_source_chars` | `200000` | Longer articles are left out; `null` for no cap |
+| `chunk_chars` | `1500` | Longest article passage, not counting its header (at least 200) |
+| `fetch_command` | `[]` | Command that fetches one article; needed for fetching |
+| `fetch_cwd` | `null` | Folder to run it in; `null` for the current folder |
+
+**Fetch.** HippoRAG has no fetcher of its own. `fetch_sources` runs `fetch_command` with two more arguments, the URL and an output path, one source at a time with a 120-second timeout. The command writes the article as plain UTF-8 text to that path. Exit code 0 with a non-empty file saves it; anything else is recorded as refused and not tried again unless you pass `retry_refused=True`.
+
+**Load and sync.** `load_page` reads only local files. Refused and over-long sources are left out and listed in `page.skipped`.
+
+```python
+from pathlib import Path
+
+from hipporag import HippoRAG
+from hipporag.profiles import PagesConfig, ProfileStore, fetch_sources, load_page
+from hipporag.utils.config_utils import BaseConfig
+
+
+def factory(path):
+    return HippoRAG(global_config=BaseConfig(save_dir=str(path), llm_name="gpt-4o-mini",
+                                             embedding_model_name="text-embedding-3-small"))
+
+
+config = PagesConfig.load(Path("pages.json"))
+store = ProfileStore(Path("profile-indexes"), factory)
+if config.index_sources:
+    fetch_sources(config, "cal-newport")
+page = load_page(config, "cal-newport")
+store.sync(config.key("cal-newport"), page.documents)
+```
+
+Syncing calls the LLM about twice for each new document, so article text raises the cost considerably. The two settings are separate indexes, so switching `index_sources` does not replace the other one.
+
+**Copyright.** Article text is copyrighted. Keep `sources_dir` and the indexes built from it out of git, and do not serve them publicly.
+
 ## Vector Store Backends
 
 HippoRAG stores embeddings in local Parquet files by default. It can also use

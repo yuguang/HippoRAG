@@ -1,0 +1,10 @@
+{
+  "pages_dir": "../pov-docs",
+  "sources_dir": "~/.hipporag/pov-sources",
+  "namespace": "povwiki",
+  "index_sources": false,
+  "max_source_chars": 200000,
+  "chunk_chars": 1500,
+  "fetch_command": ["python", "fetch_source.py"],
+  "fetch_cwd": null
+}
