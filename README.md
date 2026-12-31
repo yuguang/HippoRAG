@@ -315,7 +315,7 @@ curl -X POST http://127.0.0.1:8791/v1/demo/alice/evidence \
 
 To require a token, set `HIPPORAG_PROFILES_TOKEN` before starting the server and send `Authorization: Bearer <token>` with every `/v1` request. The server refuses to listen on a host other than loopback without it. It does not provide TLS or rate limits.
 
-`--llm_name` (default `gpt-4o-mini`) and `--embedding_name` (default `text-embedding-3-small`) choose the models. After changing them, each profile keeps answering with its old models until it is synced again. A `--root` directory can be used by one server at a time.
+`--llm_name` (default `gpt-4o-mini`) and `--embedding_name` (default `text-embedding-3-small`) choose the models. After changing them, each profile keeps answering with its old models until it is synced again. To choose a model for each step, or to use your own model servers, pass a config file instead: see [Models for Each Step](#models-for-each-step). A `--root` directory can be used by one server at a time.
 
 ## POV Pages
 
@@ -333,6 +333,7 @@ To require a token, set `HIPPORAG_PROFILES_TOKEN` before starting the server and
 | `chunk_chars` | `1500` | Longest article passage, not counting its header (at least 200) |
 | `fetch_command` | `[]` | Command that fetches one article; needed for fetching |
 | `fetch_cwd` | `null` | Folder to run it in; `null` for the current folder |
+| `models` | OpenAI defaults | Which model does each step; see [Models for Each Step](#models-for-each-step) |
 
 **Fetch.** HippoRAG has no fetcher of its own. `fetch_sources` runs `fetch_command` with two more arguments, the URL and an output path, one source at a time with a 120-second timeout. The command writes the article as plain UTF-8 text to that path. Exit code 0 with a non-empty file saves it; anything else is recorded as refused and not tried again unless you pass `retry_refused=True`.
 
@@ -360,6 +361,59 @@ store.sync(config.key("cal-newport"), page.documents)
 ```
 
 Syncing calls the LLM about twice for each new document, so article text raises the cost considerably. The two settings are separate indexes, so switching `index_sources` does not replace the other one.
+
+### Models for Each Step
+
+The config's `models` section picks the model for each step. Every part of it is optional; without it, every LLM step uses `gpt-4o-mini` and embeddings use `text-embedding-3-small`. This example indexes with self-hosted servers and answers with a hosted model. A server on the same machine works the same way, through its `localhost` address.
+
+```json
+"models": {
+  "extraction": {
+    "name": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "base_url": "https://llm.example.com/v1",
+    "api_key_env": "LOCAL_VLLM_API_KEY"
+  },
+  "filter": null,
+  "answer": {"name": "gpt-4o-mini"},
+  "embedding": {
+    "name": "mlx-community/Qwen3-Embedding-0.6B-8bit",
+    "provider": "openai",
+    "base_url": "https://embed.example.com/v1",
+    "api_key_env": "LOCAL_VLLM_API_KEY"
+  }
+}
+```
+
+| Section | Used for | Fields and defaults |
+|---|---|---|
+| `extraction` | Finding entities and facts while indexing | `name` (`gpt-4o-mini`), `base_url`, `api_key_env`, `temperature` (`0`), `max_tokens` (`2048`), `supports_max_completion_tokens`, `ner_max_tokens` (`2048`), `triple_max_tokens` (`4096`), `response_format` |
+| `filter` | Filtering facts for each question | The first six fields of `extraction`; `null` uses the extraction model |
+| `answer` | Writing the answer | The same as `filter`; `null` uses the extraction model |
+| `embedding` | Embedding passages and questions | `name` (`text-embedding-3-small`), `provider`, `base_url`, `api_key_env`, `batch_size` (`16`), `max_seq_len` (`2048`) |
+
+A `filter` or `answer` section stands alone: fields you omit take the defaults above, not the extraction model's values. `max_tokens` limits the answer length; the filter always uses 512. Keys never go in the file: `api_key_env` names the environment variable that holds one. `base_url` may not contain credentials or a query string.
+
+**What makes a new index.** Indexes are stored in `<root>/models-<id>/`, where the id comes from the extraction `name`, `base_url`, `temperature`, `ner_max_tokens`, `triple_max_tokens` and `response_format` and the embedding `name`, `provider`, `base_url` and `max_seq_len`; `models.json` in the folder lists them. Changing one of these opens another folder, where each profile is `missing` until it is synced. Changing it back finds the old indexes again, with no LLM calls. Every other setting, including the filter and answer models, reuses the index. Old folders are not deleted automatically.
+
+**Server.** `--config` reads the same file and cannot be combined with `--llm_name` or `--embedding_name`. Restart the server after changing the file.
+
+```bash
+hipporag-profiles --root ./profile-indexes --config pages.json
+```
+
+**Python.**
+
+```python
+from pathlib import Path
+
+from hipporag.profiles import PagesConfig, ProfileQA, load_page
+
+config = PagesConfig.load(Path("pages.json"))
+store = config.models.open_store(Path("profile-indexes"))
+page = load_page(config, "cal-newport")
+store.sync(config.key("cal-newport"), page.documents)
+answer = ProfileQA(store).ask(config.key("cal-newport"), "What is deep work?")
+```
 
 **Copyright.** Article text is copyrighted. Keep `sources_dir` and the indexes built from it out of git, and do not serve them publicly.
 

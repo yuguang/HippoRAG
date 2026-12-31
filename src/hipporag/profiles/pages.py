@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from .model_config import ModelsConfig
 from .models import Document, ProfileKey
 
 _VIEW = re.compile(r"(v\d+)\. (.*?)((?:\s*\[s\d+\])*)")
@@ -34,6 +35,7 @@ class PagesConfig(BaseModel):
     chunk_chars: int = Field(default=1500, ge=200)
     fetch_command: list[str] = []
     fetch_cwd: Path | None = None
+    models: ModelsConfig = ModelsConfig()
 
     @classmethod
     def load(cls, path: Path) -> "PagesConfig":

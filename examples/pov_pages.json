@@ -6,5 +6,11 @@
   "max_source_chars": 200000,
   "chunk_chars": 1500,
   "fetch_command": ["python", "fetch_source.py"],
-  "fetch_cwd": null
+  "fetch_cwd": null,
+  "models": {
+    "extraction": {"name": "gpt-4o-mini"},
+    "filter": null,
+    "answer": {"name": "gpt-4o-mini"},
+    "embedding": {"name": "text-embedding-3-small"}
+  }
 }
