@@ -21,5 +21,5 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv venv --python 3.10
       # CPU-only torch: the default Linux wheels pull in several GB of GPU libraries.
-      - run: uv pip install --torch-backend cpu -e .
+      - run: uv pip install --torch-backend cpu -e '.[profiles]'
       - run: uv run --no-sync python -m unittest discover -s tests

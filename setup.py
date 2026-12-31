@@ -45,8 +45,12 @@ setuptools.setup(
         "gritlm": ["gritlm==1.0.2"],
         "vllm": ["vllm==0.6.6.post1", "outlines"],
         "mcp": ["mcp>=2.2,<3"],
+        "profiles": ["fastapi>=0.162,<0.163", "uvicorn>=0.54,<0.55"],
     },
-    entry_points={"console_scripts": ["hipporag-mcp=hipporag.mcp_server:main"]},
+    entry_points={"console_scripts": [
+        "hipporag-mcp=hipporag.mcp_server:main",
+        "hipporag-profiles=hipporag.profiles.api:main",
+    ]},
     package_data={"hipporag": ["prompts/dspy_prompts/*.json"]},
     include_package_data=True,
 )
