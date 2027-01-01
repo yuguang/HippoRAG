@@ -5,26 +5,10 @@ from _shared import run_demo
 from hipporag.utils.config_utils import BaseConfig
 
 
-# Small models often return entities as {"entity": ..., "type": ...} objects, which OpenIE cannot
-# parse. vLLM enforces this schema while generating. HippoRAG sends the same response_format for
-# entity and triple extraction, so both fields are required and each step reads the one it needs.
-STRING = {"type": "string"}
-TRIPLE = {"type": "array", "items": STRING, "minItems": 3, "maxItems": 3}
-OPENIE_RESPONSE_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "openie",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "named_entities": {"type": "array", "items": STRING},
-                "triples": {"type": "array", "items": TRIPLE},
-            },
-            "required": ["named_entities", "triples"],
-            "additionalProperties": False,
-        },
-    },
-}
+# JSON mode, not a strict schema: HippoRAG sends one response_format for both entity and triple
+# extraction, and schemas covering both made Qwen3.8-27B list entities until it ran out of tokens.
+# Smaller models may need a schema, as they can return entities as objects that OpenIE cannot parse.
+OPENIE_RESPONSE_FORMAT = {"type": "json_object"}
 
 
 if __name__ == "__main__":
@@ -33,7 +17,7 @@ if __name__ == "__main__":
     run_demo(
         global_config=BaseConfig(response_format=OPENIE_RESPONSE_FORMAT),
         save_dir="outputs/demo_vllm_metal",
-        llm_model_name=os.getenv("LLM_MODEL", "mlx-community/Qwen3.5-9B-MLX-4bit"),
+        llm_model_name=os.getenv("LLM_MODEL", "mlx-community/Qwen3.8-27B-4bit"),
         llm_base_url=f"http://localhost:{os.getenv('LLM_PORT', '6578')}/v1",
         llm_api_key_env="LOCAL_VLLM_API_KEY",
         embedding_model_name=os.getenv("EMBED_MODEL", "mlx-community/Qwen3-Embedding-0.6B-8bit"),
