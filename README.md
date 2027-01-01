@@ -351,7 +351,7 @@ flowchart TD
 
 ## POV Pages
 
-`hipporag.profiles` can turn a POV page into the documents of one profile, optionally with the full text of the sources the page links to. A page is `<pages_dir>/<slug>.md` with a `# Name` line, then `## Introduction` (one line), `## Views` (`v01. Text.[s01][s02]`) and `## Sources` (`s01. [Title](URL), kind, date.`).
+`hipporag.profiles` can turn a POV page into the documents of one profile, optionally with the full text of the sources the page links to and the person's own social media posts. A page is `<pages_dir>/<slug>.md` with a `# Name` line, then `## Introduction` (one line), `## Views` (`v01. Text.[s01][s02]`) and `## Sources` (`s01. [Title](URL), kind, date.`).
 
 **Config.** A JSON file, such as [`examples/pov_pages.json`](examples/pov_pages.json). Paths may use `~` and are relative to the config file's folder.
 
@@ -359,15 +359,20 @@ flowchart TD
 |---|---|---|
 | `pages_dir` | required | Folder of pages |
 | `sources_dir` | required | Folder for fetched article text |
-| `namespace` | required | Indexes are `<namespace>-views` or `<namespace>-sources` |
+| `namespace` | required | Indexes are `<namespace>-views`, `-sources`, `-posts` or `-sources-posts`, by what is indexed |
 | `index_sources` | `false` | Also index article text |
 | `max_source_chars` | `200000` | Longer articles are left out; `null` for no cap |
 | `chunk_chars` | `1500` | Longest article passage, not counting its header (at least 200) |
 | `fetch_command` | `[]` | Command that fetches one article; needed for fetching |
 | `fetch_cwd` | `null` | Folder to run it in; `null` for the current folder |
+| `index_posts` | `false` | Also index the person's posts |
+| `posts_dir` | `null` | Folder of posts; needed with `index_posts` |
+| `max_posts` | `3000` | Keep only the newest posts; `null` for all |
 | `models` | OpenAI defaults | Which model does each step; see [Models for Each Step](#models-for-each-step) |
 
 **Fetch.** HippoRAG has no fetcher of its own. `fetch_sources` runs `fetch_command` with two more arguments, the URL and an output path, one source at a time with a 120-second timeout. The command writes the article as plain UTF-8 text to that path. Exit code 0 with a non-empty file saves it; anything else is recorded as refused and not tried again unless you pass `retry_refused=True`.
+
+**Posts.** `<posts_dir>/<slug>/<platform>.jsonl` holds one SocialCrawl row a line. Reposts, posts that open with a quotation mark and posts under 80 characters without their links are left out, and a text posted twice, on one platform or two, counts once. Long posts are split like articles.
 
 **Load and sync.** `load_page` reads only local files. Refused and over-long sources are left out and listed in `page.skipped`.
 
@@ -392,7 +397,7 @@ page = load_page(config, "cal-newport")
 store.sync(config.key("cal-newport"), page.documents)
 ```
 
-Syncing calls the LLM about twice for each new document, so article text raises the cost considerably. The two settings are separate indexes, so switching `index_sources` does not replace the other one.
+Syncing calls the LLM about twice for each new document, so article text raises the cost considerably. Each combination of `index_sources` and `index_posts` is a separate index, so switching one does not replace another.
 
 ### Models for Each Step
 

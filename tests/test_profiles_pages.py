@@ -326,6 +326,82 @@ class SourceDocumentsTest(PagesCase):
             load_page(config, "ada-quill")
 
 
+class PostDocumentsTest(PagesCase):
+    OWN = "I think every garden should be open to every neighbour, and I will keep saying so until it is true."
+
+    def post(self, number, text, day, **fields):
+        return {"post": {"post": {"id": str(number), "url": f"https://social.test/{number}",
+                                  "content": {"text": text}, "published_at": f"2026-05-{day:02d}T10:00:00.000Z",
+                                  **fields}}}
+
+    def write_posts(self, platform, rows, slug="ada-quill"):
+        folder = self.tmp / "posts" / slug
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{platform}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    def load(self, **fields):
+        config = self.config(index_posts=True, posts_dir=self.tmp / "posts", **fields)
+        return load_page(config, "ada-quill").documents[4:]
+
+    def test_a_post_becomes_a_labelled_document_after_the_views(self):
+        """protects=the id, header, text and metadata of a post, and the views beside it;
+        fails_when=a view differs with posts on, or a post lacks its platform, date or link;
+        no_claim=that posts improve any answer."""
+        self.write_posts("truthsocial", [self.post(7, f"  {self.OWN}\n", 3)])
+        config = self.config(index_posts=True, posts_dir=self.tmp / "posts")
+        documents = load_page(config, "ada-quill").documents
+        self.assertEqual(documents[:4], load_page(self.config(), "ada-quill").documents)
+        self.assertEqual([(d.id, d.text) for d in documents[4:]], [
+            ("truthsocial-7", f"Ada Quill, truthsocial post, 2026-05-03:\n\n{self.OWN}")])
+        self.assertEqual(documents[4].metadata, {
+            "type": "post", "platform": "truthsocial", "url": "https://social.test/7", "date": "2026-05-03"})
+
+    def test_only_the_persons_own_longer_posts_are_kept(self):
+        """protects=against reposts, quotations, near-empty and repeated posts;
+        fails_when=one of them is indexed, links count towards the length, or a post that only mentions RT or
+        quotes later on is dropped;
+        no_claim=that every remaining post is the person's own wording."""
+        link = "https://news.test/" + "a-long-headline-" * 8
+        kept = [self.OWN, f"{self.OWN} RT if you agree.", f'{self.OWN} As they say, "grow".']
+        dropped = [f"RT @ben: {self.OWN}", f"RT: {link}{self.OWN}", f'"{self.OWN}"', f"\u201c{self.OWN}\u201d",
+                   "Too short.", f"Short headline: {link}", link, None, f"{self.OWN.upper()}  {link}"]
+        self.write_posts("truthsocial", [self.post(n, t, 20 - n) for n, t in enumerate(kept + dropped)])
+        self.write_posts("facebook", [self.post(90, self.OWN, 1)])
+        self.assertEqual([d.id for d in self.load()], ["truthsocial-0", "truthsocial-1", "truthsocial-2"])
+
+    def test_the_newest_posts_over_all_platforms_are_kept(self):
+        """protects=which posts survive the cap;
+        fails_when=an older post displaces a newer one, or the cap counts per platform or counts passages;
+        no_claim=that recent posts are the most useful."""
+        self.write_posts("truthsocial", [self.post(n, f"{self.OWN} Number {n}.", n) for n in (1, 5, 3)])
+        self.write_posts("facebook", [self.post(4, f"{self.OWN} " + "Number four. " * 30, 4)])
+        found = [d.id for d in self.load(max_posts=2, chunk_chars=200)]
+        self.assertEqual(found[0], "truthsocial-5")
+        self.assertEqual(found[1:], [f"facebook-4-{n:04d}" for n in range(1, len(found))])
+        self.assertGreater(len(found), 2)
+        self.assertEqual(len(self.load(max_posts=None)), 4)
+
+    def test_missing_or_malformed_posts_raise(self):
+        """protects=against an index that silently lacks posts;
+        fails_when=an unset or absent folder or an unreadable line loads as no posts;
+        no_claim=that the collection itself is complete."""
+        with self.assertRaisesRegex(ValueError, "posts_dir"):
+            load_page(self.config(index_posts=True), "ada-quill")
+        with self.assertRaisesRegex(FileNotFoundError, "ada-quill"):
+            self.load()
+        self.write_posts("truthsocial", [self.post(1, self.OWN, 1), {"post": {"id": "2"}}])
+        with self.assertRaisesRegex(ValueError, r"truthsocial\.jsonl:2"):
+            self.load()
+
+    def test_each_setting_has_its_own_index(self):
+        """protects=existing indexes when posts are turned on;
+        fails_when=two settings share a key or an old key changes;
+        no_claim=nothing about the indexes' content."""
+        keys = [self.config(index_sources=s, index_posts=p).key("ada-quill").namespace
+                for s, p in ((False, False), (True, False), (False, True), (True, True))]
+        self.assertEqual(keys, ["wiki-views", "wiki-sources", "wiki-posts", "wiki-sources-posts"])
+
+
 class EntityOpenIE:
     """One (person, mentions, entity) triple for each made-up entity named in a passage."""
 
