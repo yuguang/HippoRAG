@@ -364,12 +364,19 @@ Syncing calls the LLM about twice for each new document, so article text raises 
 
 ### Models for Each Step
 
-The config's `models` section picks the model for each step. Every part of it is optional; without it, every LLM step uses `gpt-4o-mini` and embeddings use `text-embedding-3-small`. This example indexes with self-hosted servers and answers with a hosted model. A server on the same machine works the same way, through its `localhost` address.
+The config's `models` section picks the model for each step. Every part of it is optional; without it, every LLM step uses `gpt-4o-mini` and embeddings use `text-embedding-3-small`. The example below indexes with self-hosted servers and answers with a hosted model.
+
+To run every step on an Apple Silicon Mac instead, use the `models` section of [`examples/pov_pages.json`](examples/pov_pages.json), which points at the servers that `scripts/vllm_metal.sh` starts. Its `response_format` makes vLLM return valid JSON. The local servers don't check the key, but the variable must be set:
+
+```bash
+scripts/vllm_metal.sh                          # in one terminal
+export LOCAL_VLLM_API_KEY=local-placeholder    # in the terminal that runs HippoRAG
+```
 
 ```json
 "models": {
   "extraction": {
-    "name": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "name": "mlx-community/Qwen3.8-27B-4bit",
     "base_url": "https://llm.example.com/v1",
     "api_key_env": "LOCAL_VLLM_API_KEY"
   },

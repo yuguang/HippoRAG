@@ -8,9 +8,19 @@
   "fetch_command": ["python", "fetch_source.py"],
   "fetch_cwd": null,
   "models": {
-    "extraction": {"name": "gpt-4o-mini"},
+    "extraction": {
+      "name": "mlx-community/Qwen3.8-27B-4bit",
+      "base_url": "http://localhost:6578/v1",
+      "api_key_env": "LOCAL_VLLM_API_KEY",
+      "response_format": {"type": "json_object"}
+    },
     "filter": null,
-    "answer": {"name": "gpt-4o-mini"},
-    "embedding": {"name": "text-embedding-3-small"}
+    "answer": null,
+    "embedding": {
+      "name": "mlx-community/Qwen3-Embedding-0.6B-8bit",
+      "provider": "openai",
+      "base_url": "http://localhost:6579/v1",
+      "api_key_env": "LOCAL_VLLM_API_KEY"
+    }
   }
 }

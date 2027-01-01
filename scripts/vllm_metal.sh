@@ -7,13 +7,13 @@
 # pyproject.toml pins a Linux/CUDA release. HippoRAG only needs the HTTP API.
 set -euo pipefail
 
-LLM_MODEL="${LLM_MODEL:-mlx-community/Qwen3.5-9B-MLX-4bit}"
+LLM_MODEL="${LLM_MODEL:-mlx-community/Qwen3.8-27B-4bit}"
 LLM_PORT="${LLM_PORT:-6578}"
 EMBED_MODEL="${EMBED_MODEL:-mlx-community/Qwen3-Embedding-0.6B-8bit}"
 EMBED_PORT="${EMBED_PORT:-6579}"
 # Fractions of the GPU working set. Each server sizes itself as if it were
 # alone, so keep the sum well below 1 to leave memory for other applications.
-LLM_MEM="${LLM_MEM:-0.35}"
+LLM_MEM="${LLM_MEM:-0.70}"
 EMBED_MEM="${EMBED_MEM:-0.08}"
 
 # Thinking is off because OpenIE needs short, parseable JSON replies.
