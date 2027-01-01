@@ -317,6 +317,38 @@ To require a token, set `HIPPORAG_PROFILES_TOKEN` before starting the server and
 
 `--llm_name` (default `gpt-4o-mini`) and `--embedding_name` (default `text-embedding-3-small`) choose the models. After changing them, each profile keeps answering with its old models until it is synced again. To choose a model for each step, or to use your own model servers, pass a config file instead: see [Models for Each Step](#models-for-each-step). A `--root` directory can be used by one server at a time.
 
+### How Q&A Works
+
+**Indexing** (`PUT`) runs when a profile's documents change:
+
+```mermaid
+flowchart LR
+    docs["Documents"] --> extract["Extraction LLM<br/>finds entities<br/>and facts"]
+    extract --> embed["Embedding model<br/>embeds passages,<br/>entities and facts"]
+    embed --> link["Graph links facts'<br/>entities, passages<br/>and similar names"]
+    link --> index[("Profile index")]
+```
+
+**Each question** searches that index. `/evidence` returns the passages it finds; `/ask` also writes an answer from them:
+
+```mermaid
+flowchart TD
+    question["Question<br/>(/ask adds the last 2 history entries)"] --> match["Embed it and find the 5 closest facts"]
+    index[("Profile index")] -.-> match
+    match --> filter{"Filter LLM:<br/>any relevant facts?"}
+    filter -- "yes (mode: graph)" --> ppr["Personalized PageRank from the facts' entities,<br/>with a small weight on similar passages"]
+    filter -- "no (mode: dense)" --> dense["Embedding search<br/>for similar passages"]
+    ppr --> top["Top passages (top_k, default 10)"]
+    dense --> top
+    top -- "/evidence" --> evidence["Ranked passages with document ids,<br/>for your application to use"]
+    top -- "/ask" --> answer["Answer LLM, using only these passages"]
+    answer --> cited["Answer citing document ids, plus the passages"]
+```
+
+- **Model calls:** a search makes one filter call, and `/ask` makes one more to write the answer. An index with no facts skips the filter. Embedding calls are extra.
+- **`mode`** in the reply shows which search was used. `dense` means no facts passed the filter, which also happens if the filter call fails or its reply can't be read.
+- **Models:** the filter and answer LLMs are the extraction LLM unless the config names others; see [Models for Each Step](#models-for-each-step).
+
 ## POV Pages
 
 `hipporag.profiles` can turn a POV page into the documents of one profile, optionally with the full text of the sources the page links to. A page is `<pages_dir>/<slug>.md` with a `# Name` line, then `## Introduction` (one line), `## Views` (`v01. Text.[s01][s02]`) and `## Sources` (`s01. [Title](URL), kind, date.`).
