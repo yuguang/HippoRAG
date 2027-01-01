@@ -1,7 +1,8 @@
-"""POV pages as ProfileStore documents, optionally with the full text of the sources they link to.
+"""POV pages as ProfileStore documents, optionally with their sources' full text and the person's posts.
 
 A page is ``<pages_dir>/<slug>.md``: ``# Name``, ``## Introduction``, ``## Views`` and ``## Sources``.
-Article text is fetched by a configured command into ``sources_dir``; loading a page only reads files.
+Article text is fetched by a configured command into ``sources_dir``. Posts are SocialCrawl rows in
+``<posts_dir>/<slug>/<platform>.jsonl``. Loading a page only reads files.
 """
 import hashlib
 import json
@@ -22,6 +23,9 @@ _BROKEN_CITATION = re.compile(r"\[s\d[^\[\]]*\]?$")
 _SOURCE = re.compile(r"(s\d+)\. \[(.+)\]\((\S+)\), (.+), ([^,]+)\.")
 _HEADINGS = ("## Introduction", "## Views", "## Sources")
 _FETCH_TIMEOUT = 120  # seconds per source
+_LINK = re.compile(r"https?://\S+")
+_REPOST = re.compile(r"RT[ :]")
+_MIN_POST_CHARS = 80  # without links; shorter posts rarely state anything
 
 
 class PagesConfig(BaseModel):
@@ -35,6 +39,9 @@ class PagesConfig(BaseModel):
     chunk_chars: int = Field(default=1500, ge=200)
     fetch_command: list[str] = []
     fetch_cwd: Path | None = None
+    index_posts: StrictBool = False
+    posts_dir: Path | None = None
+    max_posts: Annotated[int, Field(ge=1)] | None = 3000  # the newest ones; None = no cap
     models: ModelsConfig = ModelsConfig()
 
     @classmethod
@@ -45,13 +52,14 @@ class PagesConfig(BaseModel):
         folder = path.absolute().parent
         resolved = {
             name: (folder / value.expanduser()).resolve()
-            for name in ("pages_dir", "sources_dir", "fetch_cwd")
+            for name in ("pages_dir", "sources_dir", "fetch_cwd", "posts_dir")
             if (value := getattr(config, name)) is not None
         }
         return config.model_copy(update=resolved)
 
     def key(self, slug: str) -> ProfileKey:
-        setting = "sources" if self.index_sources else "views"
+        added = [name for name, on in (("sources", self.index_sources), ("posts", self.index_posts)) if on]
+        setting = "-".join(added) or "views"
         return ProfileKey(namespace=f"{self.namespace}-{setting}", profile_id=slug)
 
 
@@ -218,6 +226,48 @@ def _source_documents(config: PagesConfig, name: str, sources: dict[str, dict]) 
     return LoadedPage(documents=documents, skipped=skipped)
 
 
+def _read_posts(folder: Path) -> list[tuple[str, str, str, dict]]:
+    """The person's own posts as (time, platform, text, post), newest first, each text once."""
+    if not folder.is_dir():
+        raise FileNotFoundError(f"No posts folder {folder}.")
+    posts = []
+    for path in sorted(folder.glob("*.jsonl")):
+        with open(path, encoding="utf-8") as file:
+            for number, line in enumerate(file, start=1):
+                try:
+                    post = json.loads(line)["post"]["post"]
+                    text = (post["content"]["text"] or "").strip()
+                    post["id"], post["url"]
+                    published = post["published_at"]
+                    own = (not _REPOST.match(text) and text[:1] not in ('"', "\u201c")
+                           and len(_LINK.sub("", text).strip()) >= _MIN_POST_CHARS)
+                except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                    raise ValueError(f"{path}:{number}: not a post ({type(exc).__name__}: {exc})") from exc
+                if own:
+                    posts.append((published, path.stem, text, post))
+    posts.sort(key=lambda row: row[:3], reverse=True)
+    unique = {}
+    for row in posts:  # a post shared on two platforms counts once
+        unique.setdefault(" ".join(re.findall(r"\w+", _LINK.sub("", row[2]).casefold())), row)
+    return list(unique.values())
+
+
+def _post_documents(config: PagesConfig, name: str, slug: str) -> list[Document]:
+    if config.posts_dir is None:
+        raise ValueError("index_posts needs posts_dir; set it in the config.")
+    documents = []
+    for published, platform, text, post in _read_posts(config.posts_dir / slug)[:config.max_posts]:
+        date = published[:10]
+        passages = _split(text, config.chunk_chars)
+        documents += [
+            Document(id=f"{platform}-{post['id']}" + (f"-{number:04d}" if len(passages) > 1 else ""),
+                     text=f"{name}, {platform} post, {date}:\n\n{passage}",
+                     metadata={"type": "post", "platform": platform, "url": post["url"], "date": date})
+            for number, passage in enumerate(passages, start=1)
+        ]
+    return documents
+
+
 def load_page(config: PagesConfig, slug: str) -> LoadedPage:
     """The page's documents, from local files only."""
     config.key(slug)  # rejects a slug that is unsafe in a path
@@ -227,7 +277,10 @@ def load_page(config: PagesConfig, slug: str) -> LoadedPage:
         Document(id=code, text=text, metadata={"type": "view", "sources": [sources[c] for c in cited]})
         for code, text, cited in views
     ]
-    if not config.index_sources:
-        return LoadedPage(documents=documents, skipped=[])
-    loaded = _source_documents(config, name, sources)
-    return LoadedPage(documents=documents + loaded.documents, skipped=loaded.skipped)
+    skipped: list[SkippedSource] = []
+    if config.index_sources:
+        loaded = _source_documents(config, name, sources)
+        documents, skipped = documents + loaded.documents, loaded.skipped
+    if config.index_posts:
+        documents += _post_documents(config, name, slug)
+    return LoadedPage(documents=documents, skipped=skipped)
